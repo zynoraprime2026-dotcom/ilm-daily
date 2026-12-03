@@ -1,2 +1,5 @@
 node_modules/
 public/
+
+# Python bytecode from tools/*.py
+__pycache__/

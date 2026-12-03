@@ -402,7 +402,9 @@ function netBadge() {
 }
 window.addEventListener("online", netBadge);
 window.addEventListener("offline", netBadge);
-const HADITH_TEXT_CACHE = "ilm-hadith-text";
+/* The downloaded text is versioned so a corrected hadith actually replaces the
+   copy already in a reader's cache instead of sitting behind it forever. */
+const HADITH_TEXT_CACHE = "ilm-hadith-text-v2";
 async function hadithSaved(slug) {
   if (!("caches" in window)) return false;
   return !!(await (await caches.open(HADITH_TEXT_CACHE)).match(`./hadith/${slug}.ndjson`));
