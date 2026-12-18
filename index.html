@@ -369,6 +369,10 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"/><path d="M10 7h4M10 12h4M10 17h4"/></svg>
     <span>Hadith</span>
   </button>
+  <button class="tab" data-tab="word" aria-label="Arabic word">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M21 21l-4.2-4.2"/><path d="M8.2 12.4c.9-2.4 2.6-3.7 4.6-3.7"/></svg>
+    <span>Word</span>
+  </button>
   <button class="tab" data-tab="stories" aria-label="Stories">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
     <span>Stories</span>
@@ -496,10 +500,10 @@ function fmtTime(iso) {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 const PRAYER_NAMES = { fajr: "Fajr", sunrise: "Sunrise", dhuhr: "Dhuhr", asr: "Asr", maghrib: "Maghrib", isha: "Isha" };
-// Laptop keyboards: 1-5 switch tabs, / jumps to the search box on the current tab, and
+// Laptop keyboards: 1-7 switch tabs, / jumps to the search box on the current tab, and
 // Escape closes an open narration. The phone never needs these, hence no UI for them
 // beyond the footer hint that the wide layout adds.
-const TAB_ORDER = ["prayer", "quran", "hadith", "mutoon", "stories", "duas"];
+const TAB_ORDER = ["prayer", "quran", "hadith", "word", "mutoon", "stories", "duas"];
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const t = e.target;
@@ -512,7 +516,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (typing) return;
-  if (/^[1-5]$/.test(e.key)) {
+  if (/^[1-7]$/.test(e.key)) {
     const btn = document.querySelector(`.tab[data-tab="${TAB_ORDER[Number(e.key) - 1]}"]`);
     if (!btn) return;
     btn.click();
@@ -534,11 +538,132 @@ document.querySelectorAll(".tab").forEach(btn => {
     render(btn.dataset.tab);
   });
 });
+
+// ---- Arabic word lookup: word -> root -> the ayahs that carry it ----
+// The Quran search matches whole ayahs, which is the wrong shape for "what does this word mean
+// and where does it appear". The Ilm dictionary already answers that: search returns the word,
+// its root and its gloss; the root returns its meaning and every occurrence. This section is
+// only the surface for it, and it keeps working offline once a root has been looked at.
+const WORD_HINT = "Type an Arabic word. One letter is enough. Try \u0635\u0628\u0631, \u0631\u062d\u0645\u0629, \u0646\u0648\u0631.";
+const WORD_RECENT_KEY = "ilm_word_recent";
+
+function wordRecent() {
+  try { return JSON.parse(localStorage.getItem(WORD_RECENT_KEY) || "[]"); } catch (e) { return []; }
+}
+function wordRemember(q) {
+  const list = [q, ...wordRecent().filter((x) => x !== q)].slice(0, 6);
+  try { localStorage.setItem(WORD_RECENT_KEY, JSON.stringify(list)); } catch (e) {}
+}
+function shortMeaning(text, keep = 420) {
+  const t = String(text || "").replace(/\s+/g, " ").trim();
+  return t.length > keep ? t.slice(0, keep).replace(/[,;.]?\s*$/, "") + "\u2026" : t;
+}
+
+function renderWord(view) {
+  const recent = wordRecent();
+  view.innerHTML = `
+    <div class="searchbar">
+      <input id="wsearch" dir="auto" autocomplete="off" spellcheck="false"
+             aria-label="Search an Arabic word" placeholder="\u0627\u0628\u062d\u062b \u0639\u0646 \u0643\u0644\u0645\u0629 \u2014 \u0635\u0628\u0631, \u0631\u062d\u0645\u0629, \u0646\u0648\u0631" />
+    </div>
+    <div id="wbody"></div>`;
+  const input = view.querySelector("#wsearch");
+  const body = view.querySelector("#wbody");
+  body.innerHTML = `<div class="empty">${esc(WORD_HINT)}</div>`
+    + (recent.length ? `<div class="eyebrow" style="margin-top:14px">Recent</div>` + recent.map((w) =>
+        `<button class="btn ghost wrecent" data-w="${esc(w)}" style="margin:0 6px 6px 0;font-size:13px">${esc(w)}</button>`).join("") : "");
+  body.querySelectorAll(".wrecent").forEach((b) => b.addEventListener("click", () => {
+    input.value = b.dataset.w;
+    runWordSearch(view, b.dataset.w);
+  }));
+  let timer = null;
+  const go = () => runWordSearch(view, input.value);
+  input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(go, 320); });
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(timer); go(); } });
+  input.focus();
+}
+
+async function runWordSearch(view, raw) {
+  const body = view.querySelector("#wbody");
+  if (!body) return;
+  const q = String(raw || "").trim();
+  if (!q) { body.innerHTML = `<div class="empty">${esc(WORD_HINT)}</div>`; return; }
+  if (!/[\u0600-\u06FF]/.test(q)) {
+    body.innerHTML = `<div class="empty">That is not Arabic script. This section looks up Arabic words; the Quran tab searches translations.</div>`;
+    return;
+  }
+  body.innerHTML = `<div class="loading">Looking up ${esc(q)}\u2026</div>`;
+  try {
+    const data = await api("/v1/dictionary/search?q=" + encodeURIComponent(q));
+    const results = (data && data.results) || [];
+    if (!results.length) {
+      body.innerHTML = `<div class="empty">No entry for \u201c${esc(q)}\u201d. Try the root letters alone, or a shorter spelling.</div>`;
+      return;
+    }
+    wordRemember(q);
+    const seen = new Set();
+    const cards = results.map((r) => {
+      const key = (r.word || "") + "|" + (r.pos || "");
+      if (seen.has(key)) return "";
+      seen.add(key);
+      return `<div class="card" style="margin-bottom:10px">
+        <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+          <div class="ar" dir="rtl" style="font-size:26px;line-height:1.6">${esc(r.word || "")}</div>
+          ${r.root ? `<button class="btn ghost wroot" data-root="${esc(r.root)}" style="font-size:12.5px">root ${esc(r.root)}</button>` : ""}
+        </div>
+        ${r.pos ? `<div class="eyebrow" style="margin-top:2px">${esc(r.pos)}</div>` : ""}
+        <div class="tr" style="margin-top:6px">${esc(r.gloss_en || "")}</div>
+      </div>`;
+    }).join("");
+    body.innerHTML = `<div class="eyebrow">${results.length} ${results.length === 1 ? "entry" : "entries"} for ${esc(q)}</div>${cards}`;
+    body.querySelectorAll(".wroot").forEach((b) => b.addEventListener("click", () => openRoot(view, b.dataset.root)));
+  } catch (e) {
+    body.innerHTML = `<div class="empty">${esc(e.message || "Lookup failed")}</div>`;
+  }
+}
+
+async function openRoot(view, root) {
+  const body = view.querySelector("#wbody");
+  if (!body || !root) return;
+  body.innerHTML = `<div class="loading">Reading the root ${esc(root)}\u2026</div>`;
+  try {
+    const data = await api("/v1/roots/" + encodeURIComponent(root) + "/occurrences?limit=40");
+    const occ = (data && data.occurrences) || [];
+    const meaning = shortMeaning(data && data.meaning);
+    const rows = occ.map((o) => `<button class="item wocc" data-s="${o.surah_number}" data-a="${o.ayah_number}"
+        style="display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--border);padding:10px 2px;cursor:pointer">
+        <span class="num" style="min-width:58px;color:var(--gold);font-size:12.5px">${o.surah_number}:${o.ayah_number}</span>
+        <span class="ar" dir="rtl" style="font-size:19px;flex:1">${esc(o.word || "")}</span>
+        ${o.part_of_speech ? `<span class="eyebrow" style="font-size:11px">${esc(o.part_of_speech)}</span>` : ""}
+      </button>`).join("");
+    body.innerHTML = `
+      <button class="back" id="wback">\u2190 Back to the word</button>
+      <div class="card" style="margin-bottom:12px">
+        <div class="ar" dir="rtl" style="font-size:24px">${esc((data && data.root) || root)}</div>
+        ${meaning ? `<div class="tr" style="margin-top:8px">${esc(meaning)}</div>` : ""}
+        <div class="eyebrow" style="margin-top:8px">${(data && data.count) || occ.length} occurrences in the Quran</div>
+      </div>
+      ${rows || `<div class="empty">No Quran occurrence is recorded for this root.</div>`}`;
+    const back = body.querySelector("#wback");
+    if (back) back.addEventListener("click", () => runWordSearch(view, root));
+    body.querySelectorAll(".wocc").forEach((b) => b.addEventListener("click", () => {
+      const s = Number(b.dataset.s);
+      if (Number.isFinite(s) && s > 0) {
+        document.querySelector('.tab[data-tab="quran"]')?.click();
+        renderSurah(view, s);
+      }
+    }));
+  } catch (e) {
+    body.innerHTML = `<div class="empty">${esc(e.message || "The root could not be read")}</div>`;
+  }
+}
+
 function render(tab) {
   const view = $("#view");
   if (tab === "prayer") renderPrayer(view);
   else if (tab === "quran") renderSurahList(view);
   else if (tab === "hadith") renderHadith(view);
+  else if (tab === "word") renderWord(view);
   else if (tab === "duas") renderDuaCategories(view);
   else if (tab === "mutoon") renderMutoon(view);
   else if (tab === "stories") renderStories(view);
@@ -1386,7 +1511,7 @@ async function toggleWords(el, surah, ayah) {
 }
 /* Shown in the storage card so a support question can start from a version
    number instead of "the latest one". Bump with the service worker. */
-const APP_VERSION = "37";
+const APP_VERSION = "38";
 /* Tafsir for the surahs people actually open ships with the app, so the
    commentary reads with no network at all. Anything not bundled (or an ayah
    the commentators skip) still falls through to ilm-api as before. */
@@ -3555,7 +3680,7 @@ async function renderMatn(view, slug) {
 (function () {
   let want = null;
   try { want = new URLSearchParams(location.search).get("tab"); } catch (e) {}
-  const allowed = ["prayer", "quran", "hadith", "mutoon", "stories", "duas"];
+  const allowed = ["prayer", "quran", "hadith", "word", "mutoon", "stories", "duas"];
   if (want && allowed.includes(want)) {
     const btn = document.querySelector(`.tab[data-tab="${want}"]`);
     if (btn) { btn.click(); return; }
