@@ -53,6 +53,13 @@ test('a long root meaning is shortened rather than dumped', () => {
   assert.match(html, /keep = 420/);
 });
 
+test('a hyphenated root is joined before the request', () => {
+  // the dictionary prints ص-ب-ر; the occurrences endpoint answers 404 for that and 200 for صبر
+  assert.match(html, /function joinedRoot/);
+  assert.match(html, /replace\(\/\[\\s\\-\\u0640/);
+  assert.match(html, /const root = joinedRoot\(rawRoot\)/);
+});
+
 test('an occurrence opens the surah it belongs to', () => {
   assert.match(html, /data-s="\$\{o\.surah_number\}"/);
   assert.match(html, /renderSurah\(view, s\)/);
@@ -61,8 +68,8 @@ test('an occurrence opens the surah it belongs to', () => {
 test('the app version and the service worker cache move together', () => {
   const app = Number(/const APP_VERSION = "(\d+)";/.exec(html)[1]);
   const cache = Number(/ilm-daily-v(\d+)/.exec(sw)[1]);
-  assert.ok(app > 37, 'APP_VERSION should have moved past 37, got ' + app);
-  assert.ok(cache > 43, 'the cache name should have moved past v43, got ' + cache);
+  assert.ok(app >= 39, 'APP_VERSION should be 39 or later, got ' + app);
+  assert.ok(cache >= 45, 'the cache name should be v45 or later, got ' + cache);
 });
 
 test('the section declares nothing that collides with another script block', () => {
