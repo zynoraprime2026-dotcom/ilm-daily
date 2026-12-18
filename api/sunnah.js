@@ -98,7 +98,14 @@ module.exports = async function handler(req, res) {
     return;
   }
   if (upstream.status === 401 || upstream.status === 403) {
-    res.status(502).json({ ok: false, error: 'sunnah.com rejected the credential' });
+    // 401 means sunnah.com did not recognise the value at all; 403 means it knows the key but
+    // will not serve this resource. The difference is what the owner needs to see, so it is
+    // reported rather than flattened into one message.
+    res.status(502).json({
+      ok: false,
+      error: upstream.status === 401 ? 'sunnah.com did not recognise the access value (401)' : 'sunnah.com refused the request (403)',
+      upstream: upstream.status
+    });
     return;
   }
   if (upstream.status === 404) {
