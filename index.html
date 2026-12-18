@@ -323,6 +323,24 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 }
 .skip-link{position:absolute;left:-9999px;top:0;z-index:200;background:var(--gold);color:#0f2121;font-weight:700;padding:10px 16px;border-radius:0 0 10px 0}
 .skip-link:focus{left:0;top:0;outline:2px solid #0f2121}
+
+/* Word sheet: one word, read properly. */
+.wsheet-back { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; z-index: 90; padding: 0; }
+.wsheet { background: var(--card); border: 1px solid var(--border); border-radius: 16px 16px 0 0; width: min(560px, 100%); max-height: 86vh; overflow: auto; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); position: relative; }
+.wsheet-x { position: absolute; top: 10px; inset-inline-end: 10px; background: var(--card2); color: var(--fg); border: 1px solid var(--border); border-radius: 50%; width: 30px; height: 30px; cursor: pointer; }
+.wsheet-ar { font-size: 34px; text-align: center; line-height: 1.6; margin-top: 6px; }
+.wsheet-tl { text-align: center; color: var(--muted); font-style: italic; margin-top: 2px; }
+.wsheet-tr { text-align: center; margin-top: 6px; font-size: 16px; }
+.wsheet-rows { margin-top: 14px; border-top: 1px solid var(--border); }
+.wsheet-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.wsheet-row span { color: var(--muted); }
+.wsheet-dict { margin-top: 12px; min-height: 8px; }
+.wsheet-gloss { font-size: 15px; }
+.wsheet-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.wsheet-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.wbw-w[role="button"] { cursor: pointer; }
+.wbw-w[role="button"]:hover { border-color: var(--gold); }
+@media (min-width: 980px) { .wsheet-back { align-items: center; } .wsheet { border-radius: 16px; } }
 </style>
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0b1a18" />
@@ -1330,6 +1348,7 @@ async function renderSurah(view, n) {
     const meta = surahsCache.find(s => s.number === n);
     const packed = (typeof QURAN_PACK !== "undefined" && QURAN_PACK.surahs || []).find(s => s.number === n);
     if (!packed) throw new Error("This surah is missing from the bundled Quran");
+    if (curScript() !== "uthmani") await loadScriptPack(curScript()).catch(() => null);
     const data = { ayahs: packed.ayahs.map(([ayah_number, text_arabic, translation]) => ({ ayah_number, text_arabic, translation })) };
     $("#sbody").innerHTML = `
       <div class="card" style="text-align:center">
@@ -1343,6 +1362,12 @@ async function renderSurah(view, n) {
             <option value="minshawi"${localStorage.getItem("ilm_reciter") === "minshawi" ? " selected" : ""}>Al-Minshawi</option>
             <option value="islam_sobhi"${localStorage.getItem("ilm_reciter") === "islam_sobhi" ? " selected" : ""}>Islam Sobhi</option>
           </select>
+          <select id="scriptSel" aria-label="Arabic script" title="Which Arabic script to read">
+            <option value="uthmani"${(localStorage.getItem("ilm_script")||"uthmani")==="uthmani"?" selected":""}>Uthmani script</option>
+            <option value="indopak"${localStorage.getItem("ilm_script")==="indopak"?" selected":""}>IndoPak script</option>
+            <option value="simple"${localStorage.getItem("ilm_script")==="simple"?" selected":""}>Imlaei (plain) script</option>
+          </select>
+          <button class="btn ghost" id="arOnly" aria-pressed="${localStorage.getItem("ilm_ar_only")==="1"}">${localStorage.getItem("ilm_ar_only")==="1" ? "Arabic only \u2713" : "Arabic only"}</button>
           <button class="btn" id="playSurah">▶ Play Quran</button>
           <label class="rnote" for="qRepeat">Playback</label>
           <select id="qRepeat" aria-label="Quran playback mode"><option value="quran-once" selected>Continue through Quran</option><option value="surah">Repeat this surah</option><option value="quran">Repeat full Quran</option></select>
@@ -1384,8 +1409,8 @@ async function renderSurah(view, n) {
         <div class="ayah" data-a="${a.ayah_number}">
           <button class="aplay" title="Play this ayah" data-p="${a.ayah_number}">▶</button>
           <span class="num">${a.ayah_number}</span>
-          <div class="ar">${esc(a.text_arabic)}</div>
-          <div class="tr">${esc(a.translation)}</div>
+          <div class="ar">${esc(ayahText(n, a))}</div>
+          ${arabicOnly() ? "" : `<div class="tr">${esc(a.translation)}</div>`}
           <div style="display:flex;gap:8px;margin-top:8px">
             <button class="btn ghost amark" data-a="${a.ayah_number}" style="font-size:12px;padding:4px 10px">${mk ? "★ Bookmarked" : "☆ Bookmark"}</button>
             <button class="btn ghost ashare" data-a="${a.ayah_number}" style="font-size:12px;padding:4px 10px">↗ Share</button>
@@ -1394,6 +1419,18 @@ async function renderSurah(view, n) {
       <div class="rnote" id="rnote"></div>
       <p class="note">Tap any ayah for word-by-word Arabic, transliteration, grammar — and tafsir (Ibn Kathir / Maarif-ul-Quran).</p>`;
     view.querySelectorAll(".ayah").forEach(el => el.addEventListener("click", () => toggleWords(el, n, +el.dataset.a)));
+    hydrateReciters($("#reciter"));
+    const scriptSel = $("#scriptSel");
+    if (scriptSel) scriptSel.addEventListener("change", async (e) => {
+      localStorage.setItem(SCRIPT_KEY, e.target.value);
+      if (e.target.value !== "uthmani") await loadScriptPack(e.target.value);
+      renderSurah(view, n);
+    });
+    const arOnlyBtn = $("#arOnly");
+    if (arOnlyBtn) arOnlyBtn.addEventListener("click", () => {
+      localStorage.setItem(AR_ONLY_KEY, arabicOnly() ? "0" : "1");
+      renderSurah(view, n);
+    });
     $("#reciter").addEventListener("change", e => {
       localStorage.setItem("ilm_reciter", e.target.value);
       stopQuranAudio();
@@ -1485,6 +1522,129 @@ async function renderSurah(view, n) {
     $("#sbody").innerHTML = `<div class="empty">Could not load surah: ${esc(e.message)}</div>`;
   }
 }
+// The API knows thirteen reciters; the app used to offer four. Fetched once,
+// kept in localStorage, and merged so the four already known stay first.
+const RECITER_CACHE_KEY = "ilm_reciters_cache";
+async function hydrateReciters(sel) {
+  if (!sel) return;
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(RECITER_CACHE_KEY) || "[]"); } catch (e) { list = []; }
+  if (!list.length) {
+    try {
+      const d = await api("/v1/reciters");
+      list = (Array.isArray(d) ? d : (d.reciters || d.data || [])).filter(r => r && r.slug && r.name);
+      if (list.length) localStorage.setItem(RECITER_CACHE_KEY, JSON.stringify(list));
+    } catch (e) { return; }
+  }
+  if (!list.length) return;
+  const current = sel.value;
+  const known = Array.from(sel.options).map(o => o.value);
+  const first = list.filter(r => known.includes(r.slug));
+  const rest = list.filter(r => !known.includes(r.slug)).sort((a, b) => a.name.localeCompare(b.name));
+  sel.innerHTML = first.concat(rest).map(r => `<option value="${esc(r.slug)}">${esc(r.name)}</option>`).join("")
+    + `<option value="islam_sobhi">Islam Sobhi (full suras only)</option>`;
+  sel.value = known.includes(current) || list.some(r => r.slug === current) ? current : (list[0] ? list[0].slug : current);
+}
+
+// ---- Arabic script choice -------------------------------------------------
+// Uthmani ships in quran.js. IndoPak and the plain Imlaei script are separate
+// files, fetched only when chosen, so nobody pays for a script they do not read.
+const SCRIPT_KEY = "ilm_script", AR_ONLY_KEY = "ilm_ar_only";
+const SCRIPT_PACKS = {
+  indopak: { file: "quran-indopak.js", global: "QURAN_INDOPAK", label: "IndoPak" },
+  simple: { file: "quran-simple.js", global: "QURAN_SIMPLE", label: "Imlaei" }
+};
+const scriptCache = {};
+function curScript() { return localStorage.getItem(SCRIPT_KEY) || "uthmani"; }
+function arabicOnly() { return localStorage.getItem(AR_ONLY_KEY) === "1"; }
+function scriptLabel() { return curScript() === "uthmani" ? "Uthmani" : (SCRIPT_PACKS[curScript()] || {}).label || "Uthmani"; }
+function loadScriptPack(name) {
+  const meta = SCRIPT_PACKS[name];
+  if (!meta) return Promise.resolve(null);
+  if (scriptCache[name]) return Promise.resolve(scriptCache[name]);
+  if (window[meta.global]) { scriptCache[name] = window[meta.global]; return Promise.resolve(scriptCache[name]); }
+  return new Promise((resolve) => {
+    const el = document.createElement("script");
+    el.src = meta.file;
+    el.onload = () => { scriptCache[name] = window[meta.global] || null; resolve(scriptCache[name]); };
+    el.onerror = () => resolve(null);
+    document.head.appendChild(el);
+  });
+}
+function scriptAyah(name, surah, ayah) {
+  const pack = scriptCache[name];
+  if (!pack || !Array.isArray(pack.surahs)) return "";
+  const s = pack.surahs.find(x => x.number === +surah);
+  if (!s) return "";
+  const row = s.ayahs.find(r => r[0] === +ayah);
+  return row ? row[1] : "";
+}
+function ayahText(surah, a) {
+  const sc = curScript();
+  if (sc === "uthmani") return a.text_arabic;
+  return scriptAyah(sc, surah, a.ayah_number) || a.text_arabic;
+}
+
+// ---- One word, in detail -------------------------------------------------
+// The grid already showed grammar and root in small type. Tapping a word now
+// opens it properly: meaning, grammar, root, and the way into every occurrence.
+let wordSheetEl = null;
+function closeWordSheet() {
+  if (wordSheetEl) { wordSheetEl.remove(); wordSheetEl = null; }
+  document.removeEventListener("keydown", wordSheetKey);
+}
+function wordSheetKey(e) { if (e.key === "Escape") closeWordSheet(); }
+function openWordSheet(w, surah, ayah) {
+  closeWordSheet();
+  const root = w.root_arabic || "";
+  const box = document.createElement("div");
+  box.className = "wsheet-back";
+  box.innerHTML = `
+    <div class="wsheet" role="dialog" aria-modal="true" aria-label="Word detail">
+      <button class="wsheet-x" aria-label="Close">✕</button>
+      <div class="wsheet-ar" dir="rtl">${esc(w.text_arabic || "")}</div>
+      <div class="wsheet-tl">${esc(w.transliteration || "")}</div>
+      <div class="wsheet-tr">${esc(w.translation || "")}</div>
+      <div class="wsheet-rows">
+        ${w.part_of_speech ? `<div class="wsheet-row"><span>Grammar</span><b>${esc(w.part_of_speech)}</b></div>` : ""}
+        ${root ? `<div class="wsheet-row"><span>Root</span><b dir="rtl">${esc(root)}</b></div>` : ""}
+        <div class="wsheet-row"><span>Where</span><b>${surah}:${ayah}</b></div>
+      </div>
+      <div id="wsheetDict" class="wsheet-dict"><div class="loading">Looking up the meaning…</div></div>
+      <div class="wsheet-actions">
+        ${w.audio_url ? `<button class="btn ghost" id="wsheetPlay">▶ Play word</button>` : ""}
+        ${root ? `<button class="btn" id="wsheetRoot">See every occurrence</button>` : ""}
+      </div>
+    </div>`;
+  document.body.appendChild(box);
+  wordSheetEl = box;
+  box.addEventListener("click", (e) => { if (e.target === box) closeWordSheet(); });
+  box.querySelector(".wsheet-x").addEventListener("click", closeWordSheet);
+  document.addEventListener("keydown", wordSheetKey);
+  const play = box.querySelector("#wsheetPlay");
+  if (play) play.addEventListener("click", () => playWordClip(play, w.audio_url));
+  const toRoot = box.querySelector("#wsheetRoot");
+  if (toRoot) toRoot.addEventListener("click", () => {
+    closeWordSheet();
+    const btn = document.querySelector('.tab[data-tab="word"]');
+    if (btn) btn.click();
+    const view = document.querySelector("#view");
+    if (view) { renderWord(view); openRoot(view, root); }
+  });
+  // The dictionary is a second, richer opinion on the same word: a gloss and the
+  // count of occurrences. Its absence must never break the sheet.
+  const dict = box.querySelector("#wsheetDict");
+  const lookup = root || w.text_arabic || "";
+  api("/v1/dictionary/word/" + encodeURIComponent(lookup)).then((d) => {
+    const e0 = (d.entries || [])[0];
+    const occ = d.quran_occurrences_of_root;
+    if (!e0 && !occ) { dict.innerHTML = ""; return; }
+    dict.innerHTML = `
+      ${e0 && e0.gloss_en ? `<div class="wsheet-gloss">${esc(String(e0.gloss_en).split(";")[0])}</div>` : ""}
+      <div class="wsheet-meta">${e0 && e0.pos ? esc(e0.pos) : ""}${occ ? (e0 && e0.pos ? " · " : "") + occ + " in the Quran" : ""}</div>`;
+  }).catch(() => { dict.innerHTML = ""; });
+}
+
 async function toggleWords(el, surah, ayah) {
   const existing = el.querySelector(".wbw");
   if (existing) { existing.remove(); return; }
@@ -1502,7 +1662,7 @@ async function toggleWords(el, surah, ayah) {
       <div class="wbw-title">Word by word${offline ? " · offline" : ""}</div>
       <div class="wbw-grid">
         ${data.words.map(w => `
-          <div class="wbw-w">
+          <div class="wbw-w" role="button" tabindex="0" data-wi="${data.words.indexOf(w)}">
             ${w.a ? `<button class="wbw-play" data-clip="${esc(w.a)}" aria-label="Play this word">▶</button>` : ""}
             <div class="wbw-ar">${esc(w.text_arabic)}</div>
             <div class="wbw-tl">${esc(w.transliteration || "")}</div>
@@ -1515,6 +1675,15 @@ async function toggleWords(el, surah, ayah) {
       e.stopPropagation();
       playWordClip(b, b.dataset.clip);
     }));
+    el.querySelectorAll(".wbw-w").forEach(cell => {
+      const open = (ev) => {
+        ev.stopPropagation();
+        const w = data.words[Number(cell.dataset.wi)];
+        if (w) openWordSheet(w, surah, ayah);
+      };
+      cell.addEventListener("click", open);
+      cell.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(ev); } });
+    });
     loadTafsir(el, surah, ayah);
   } catch (e) {
     el.querySelector(".wbw").innerHTML = `<div class="empty">Could not load words: ${esc(e.message)}</div>`;
@@ -1522,7 +1691,7 @@ async function toggleWords(el, surah, ayah) {
 }
 /* Shown in the storage card so a support question can start from a version
    number instead of "the latest one". Bump with the service worker. */
-const APP_VERSION = "39";
+const APP_VERSION = "40";
 /* Tafsir for the surahs people actually open ships with the app, so the
    commentary reads with no network at all. Anything not bundled (or an ayah
    the commentators skip) still falls through to ilm-api as before. */
