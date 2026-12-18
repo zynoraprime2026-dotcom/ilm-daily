@@ -64,6 +64,19 @@ module.exports = async function handler(req, res) {
   }
 
   const key = String(process.env.SUNNAH_API_KEY || '').trim();
+  // A shape check, never the value: it separates "the paste was wrong" from "sunnah.com says no".
+  if (String((req.query && req.query.diag) || '') === '1') {
+    res.status(200).json({
+      ok: true,
+      diag: true,
+      present: key.length > 0,
+      length: key.length,
+      cleanCharset: /^[A-Za-z0-9._-]+$/.test(key),
+      hadSurroundingSpace: String(process.env.SUNNAH_API_KEY || '') !== String(process.env.SUNNAH_API_KEY || '').trim(),
+      proxyKeyConfigured: String(process.env.ILM_SUNNAH_PROXY_KEY || '').length > 0
+    });
+    return;
+  }
   if (!key) {
     res.status(503).json({ ok: false, error: 'sunnah.com access is not configured' });
     return;
