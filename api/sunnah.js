@@ -103,10 +103,26 @@ module.exports = async function handler(req, res) {
   }
 
   const url = BASE + '/collections/' + collection + '/books/' + book + '/hadiths/' + encodeURIComponent(number);
-  let upstream;
-  try {
-    upstream = await fetch(url, { headers: { 'X-API-Key': key, Accept: 'application/json' } });
-  } catch (e) {
+  // Some deployments of the service answer 403 to a request that lacks a browser-ish agent, and
+  // a key is sometimes expected as a bearer. Each shape is tried in turn and the first that is
+  // not a flat refusal wins, so a working arrangement is found rather than assumed.
+  const attempts = [
+    { name: 'x-api-key', headers: { 'X-API-Key': key, Accept: 'application/json', 'User-Agent': 'IlmDaily/1.0 (+https://ilm-daily.vercel.app)' } },
+    { name: 'bearer', headers: { Authorization: 'Bearer ' + key, Accept: 'application/json', 'User-Agent': 'IlmDaily/1.0 (+https://ilm-daily.vercel.app)' } }
+  ];
+  let upstream = null;
+  let usedShape = null;
+  for (const attempt of attempts) {
+    try {
+      const r = await fetch(url, { headers: attempt.headers });
+      upstream = r;
+      usedShape = attempt.name;
+      if (r.status !== 401 && r.status !== 403) break;
+    } catch (e) {
+      upstream = null;
+    }
+  }
+  if (!upstream) {
     res.status(502).json({ ok: false, error: 'sunnah.com unreachable' });
     return;
   }
@@ -116,8 +132,9 @@ module.exports = async function handler(req, res) {
     // reported rather than flattened into one message.
     res.status(502).json({
       ok: false,
-      error: upstream.status === 401 ? 'sunnah.com did not recognise the access value (401)' : 'sunnah.com refused the request (403)',
-      upstream: upstream.status
+      error: 'sunnah.com refused the access value (tried ' + attempts.map((a) => a.name).join(', ') + ')',
+      upstream: upstream.status,
+      shape: usedShape
     });
     return;
   }
@@ -137,5 +154,5 @@ module.exports = async function handler(req, res) {
     res.status(404).json({ ok: false, error: 'no English text in the response' });
     return;
   }
-  res.status(200).json({ ok: true, collection, book, number, narrator: extractNarrator(body), body });
+  res.status(200).json({ ok: true, collection, book, number, shape: usedShape, narrator: extractNarrator(body), body });
 };
