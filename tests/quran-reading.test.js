@@ -67,6 +67,16 @@ test('reciters come from the API, keeping the known four first and Sobhi last', 
   assert.match(html, /hydrateReciters\(\$\("#reciter"\)\)/);
 });
 
+test('every lazy pack is in the Vercel publish whitelist', () => {
+  // public/ is built from a whitelist, so a file the app fetches but the build
+  // never copies answers 404 in production while working perfectly in the repo.
+  const build = fs.readFileSync(path.join(root, 'tools/build-static.js'), 'utf8');
+  const listed = (build.match(/const FILES = \[([^\]]+)\]/) || [])[1] || '';
+  for (const file of ['quran-indopak.js', 'quran-simple.js']) {
+    assert.ok(listed.includes("'" + file + "'"), file + ' is fetched by the app but never published');
+  }
+});
+
 test('the app version and the service worker cache move together', () => {
   const app = Number((html.match(/const APP_VERSION = "(\d+)"/) || [])[1]);
   const cache = Number((sw.match(/ilm-daily-v(\d+)/) || [])[1]);

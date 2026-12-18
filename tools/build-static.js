@@ -14,7 +14,7 @@ const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'public');
 
 // Copied as-is. Directories are copied whole.
-const FILES = ['index.html', 'sw.js', 'manifest.webmanifest', 'quran.js', 'daily-hadith.js', 'stories.js', 'praytimes.js', 'duas.json', 'icon-192.png', 'icon-512.png'];
+const FILES = ['index.html', 'sw.js', 'manifest.webmanifest', 'quran.js', 'quran-indopak.js', 'quran-simple.js', 'daily-hadith.js', 'stories.js', 'praytimes.js', 'duas.json', 'icon-192.png', 'icon-512.png'];
 const DIRS = ['hadith', 'tafsir'];
 
 function copy(from, to) {
