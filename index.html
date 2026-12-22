@@ -242,6 +242,13 @@ a { color: var(--gold); }
 .achip.on { border-color: var(--gold); color: var(--gold); background: var(--gold-soft); }
 .aplay { position:absolute; top:10px; inset-inline-end:10px; width:32px; height:32px; border-radius:50%; border:1px solid var(--gold-dim); background:var(--card); color:var(--gold); font-size:11px; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; transition: transform .15s, background .2s; }
 .aplay:active { transform: scale(.9); }
+.dl-badge { font-size: 11px; color: var(--gold); margin-inline-start: 6px; }
+.rc-group { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+.rc-head { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 8px; }
+.rc-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.rc-chip { background: var(--card2); color: var(--fg); border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; min-height: 32px; }
+.rc-chip:hover { border-color: var(--gold-dim); }
+.rc-all { font-size: 12px; }
 .np { position: fixed; inset-inline: 0; bottom: 64px; z-index: 40; margin: 0 auto; max-width: 900px; padding: 0 10px; }
 .np[hidden] { display: none; }
 .np-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap;
@@ -955,6 +962,7 @@ async function renderSurahList(view) {
             <span class="snum">${s.number}</span>
             <span class="sname">${esc(s.name_transliteration)} <span class="sname-en">· ${esc(s.name_english)} · ${s.ayah_count} ayahs</span></span>
             <span class="sar">${s.name_arabic}</span>
+            ${dlBadge(s.number)}
           </div>
         </div>`).join("") : (hits.length ? "" : `<div class="empty">Nothing matches "${esc(filter)}"</div>`));
       qlist.querySelectorAll(".item").forEach(el =>
@@ -1583,6 +1591,7 @@ async function renderSurah(view, n) {
 // kept in localStorage, and merged so the four already known stay first.
 const RECITER_CACHE_KEY = "ilm_reciters_cache";
 async function hydrateReciters(sel) {
+  try { const c = JSON.parse(localStorage.getItem(RECITER_CACHE_KEY) || "[]"); if (c.length) window.__reciters = c; } catch (e) {}
   if (!sel) return;
   let list = [];
   try { list = JSON.parse(localStorage.getItem(RECITER_CACHE_KEY) || "[]"); } catch (e) { list = []; }
@@ -1594,6 +1603,7 @@ async function hydrateReciters(sel) {
     } catch (e) { return; }
   }
   if (!list.length) return;
+  window.__reciters = list; // so a saved download can name its reciter
   const current = sel.value;
   const known = Array.from(sel.options).map(o => o.value);
   const first = list.filter(r => known.includes(r.slug));
@@ -1748,7 +1758,7 @@ async function toggleWords(el, surah, ayah) {
 }
 /* Shown in the storage card so a support question can start from a version
    number instead of "the latest one". Bump with the service worker. */
-const APP_VERSION = "41";
+const APP_VERSION = "42";
 /* Tafsir for the surahs people actually open ships with the app, so the
    commentary reads with no network at all. Anything not bundled (or an ayah
    the commentators skip) still falls through to ilm-api as before. */
@@ -3102,6 +3112,91 @@ const AUDIO_CACHE = "ilm-quran-audio";
 const offlineKey = surah => `${curReciter()}_${surah}`;
 const offlineMap = () => JSON.parse(localStorage.getItem("ilm_offline") || "{}");
 const isSavedOffline = surah => !!offlineMap()[offlineKey(surah)];
+// Which reciters have this surah saved. Keys are "<reciter>_<surah>", and a slug may
+// itself contain an underscore, so the split is taken from the right.
+function savedRecitersFor(surah) {
+  const off = offlineMap(), tail = "_" + surah;
+  return Object.keys(off).filter(k => k.endsWith(tail)).map(k => k.slice(0, -tail.length));
+}
+function reciterName(slug) {
+  try {
+    const list = window.__reciters || [];
+    const hit = list.find(x => x.slug === slug);
+    if (hit) return hit.name;
+  } catch (e) {}
+  return String(slug || "").replace(/_/g, " ");
+}
+function dlBadge(surah) {
+  const rs = savedRecitersFor(surah);
+  if (!rs.length) return "";
+  const here = rs.includes(curReciter());
+  const tip = here ? "Recitation saved on this device" : "Saved for " + rs.map(reciterName).join(", ");
+  return `<span class="dl-badge" title="${esc(tip)}" aria-label="${esc(tip)}">\u2B07</span>`;
+}
+async function removeReciterSurah(reciter, surah) {
+  try {
+    if ("caches" in window) {
+      const c = await caches.open(AUDIO_CACHE);
+      const keys = await c.keys();
+      for (const req of keys) {
+        const u = req.url;
+        const ayahForm = u.includes("/quran/" + surah + "/") && u.includes("reciter=" + reciter);
+        const fullForm = u.includes("/media/surah-audio/" + surah) && u.includes(reciter);
+        if (ayahForm || fullForm) await c.delete(req);
+      }
+    }
+  } catch (e) {}
+  const off = offlineMap();
+  delete off[reciter + "_" + surah];
+  localStorage.setItem("ilm_offline", JSON.stringify(off));
+  try { renderStorageCard(); } catch (e) {}
+}
+async function openRecitationManager() {
+  const old = document.getElementById("rcSheet");
+  if (old) old.remove();
+  const off = offlineMap();
+  const byReciter = {};
+  for (const k of Object.keys(off)) {
+    const i = k.lastIndexOf("_");
+    const rec = k.slice(0, i), surah = +k.slice(i + 1);
+    if (!rec || !surah) continue;
+    (byReciter[rec] = byReciter[rec] || []).push(surah);
+  }
+  const slugs = Object.keys(byReciter).sort();
+  const total = slugs.reduce((n, r) => n + byReciter[r].length, 0);
+  const sheet = document.createElement("div");
+  sheet.id = "rcSheet";
+  sheet.className = "sheet-back";
+  sheet.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Recitation downloads">
+    <div class="sheet-head"><b>Recitation downloads</b><button class="btn ghost" id="rcClose">Close</button></div>
+    ${slugs.length ? slugs.map(rec => {
+      const list = byReciter[rec].sort((a, b) => a - b);
+      const ayahs = list.reduce((n, s) => n + (((surahsCache || []).find(x => x.number === s) || {}).ayah_count || 0), 0);
+      const size = ayahs ? " \u00b7 \u2248" + (ayahs * OFFLINE_LAYER_MB.audio).toFixed(1) + " MB" : "";
+      return `<div class="rc-group">
+        <div class="rc-head"><b>${esc(reciterName(rec))}</b><span class="pill">${list.length} surah${list.length === 1 ? "" : "s"}${size}</span></div>
+        <div class="rc-chips">${list.map(n => `<button class="rc-chip" data-rec="${esc(rec)}" data-s="${n}" title="Remove surah ${n}">${n} \u2715</button>`).join("")}</div>
+        <button class="btn ghost rc-all" data-rec="${esc(rec)}">Remove all ${list.length} for this reciter</button>
+      </div>`;
+    }).join("") : `<div class="empty">Nothing saved yet. Open a surah and tap Download for offline.</div>`}
+    <div class="rnote">${total} surah${total === 1 ? "" : "s"} across ${slugs.length} reciter${slugs.length === 1 ? "" : "s"}. Removing frees the space immediately.</div>
+  </div>`;
+  document.body.appendChild(sheet);
+  const close = () => sheet.remove();
+  sheet.querySelector("#rcClose").addEventListener("click", close);
+  sheet.addEventListener("click", e => { if (e.target === sheet) close(); });
+  sheet.querySelectorAll(".rc-chip").forEach(b => b.addEventListener("click", async () => {
+    b.disabled = true; b.textContent = "\u2026";
+    await removeReciterSurah(b.dataset.rec, +b.dataset.s);
+    openRecitationManager();
+  }));
+  sheet.querySelectorAll(".rc-all").forEach(b => b.addEventListener("click", async () => {
+    const list = (byReciter[b.dataset.rec] || []).slice();
+    b.disabled = true; b.textContent = "Removing\u2026";
+    for (const n of list) await removeReciterSurah(b.dataset.rec, n);
+    openRecitationManager();
+  }));
+}
 // ---- Quran translation languages: 10 editions, cached for offline reading ----
 const QLANGS = [
   { v: "en", name: "English \u2014 Saheeh Intl", edition: "", dir: "ltr" },
@@ -3637,6 +3732,7 @@ async function renderStorageCard() {
   parts.push(storageRow("Word-by-word packs", inv.wordsExtra ? inv.wordsExtra + " surah" + (inv.wordsExtra === 1 ? "" : "s") + " saved with grammar and roots" : "none — tap any ayah to fetch one ayah at a time", inv.wordsExtra ? "Remove" : "", "words"));
   parts.push(storageRow("Word audio", inv.wordsAudio ? inv.wordsAudio + " surah" + (inv.wordsAudio === 1 ? "" : "s") + " of word clips saved" : "none — tap the ▶ on any word to hear it", inv.wordsAudio ? "Remove" : "", "wordsaudio"));
   parts.push(storageRow("Quran audio", inv.audio ? inv.audio + " ayah recordings cached" : "none saved", inv.audio ? "Remove" : "", "audio"));
+  if (inv.audio) parts.push(`<div class="row" style="justify-content:flex-end"><button class="btn ghost" id="rcOpen" style="font-size:12px">Manage recitation downloads</button></div>`);
   const any = inv.hadithText || inv.tafsirExtra || inv.wordsExtra || inv.wordsAudio || inv.audio;
   parts.push(`<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
       ${any ? `<button class="btn ghost" data-clear="all" style="font-size:12px;padding:6px 12px">Clear all downloads</button>` : ""}
@@ -3647,6 +3743,8 @@ async function renderStorageCard() {
   const stTafsirAll = el.querySelector("#stTafsirAll");
   if (stTafsirAll) stTafsirAll.addEventListener("click", () => saveAllTafsir(stTafsirAll));
   const rf = el.querySelector("#stRefresh");
+  const rcOpen = el.querySelector("#rcOpen");
+  if (rcOpen) rcOpen.addEventListener("click", openRecitationManager);
   if (rf) rf.addEventListener("click", renderStorageCard);
   const hint = el.querySelector("#stInstallHint");
   if (hint) hint.addEventListener("click", () => { if (window.ilmInstallHelp) window.ilmInstallHelp(); window.scrollTo({ top: 0, behavior: "smooth" }); });
