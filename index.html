@@ -242,6 +242,25 @@ a { color: var(--gold); }
 .achip.on { border-color: var(--gold); color: var(--gold); background: var(--gold-soft); }
 .aplay { position:absolute; top:10px; inset-inline-end:10px; width:32px; height:32px; border-radius:50%; border:1px solid var(--gold-dim); background:var(--card); color:var(--gold); font-size:11px; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; transition: transform .15s, background .2s; }
 .aplay:active { transform: scale(.9); }
+.np { position: fixed; inset-inline: 0; bottom: 64px; z-index: 40; margin: 0 auto; max-width: 900px; padding: 0 10px; }
+.np[hidden] { display: none; }
+.np-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  background: var(--card); border: 1px solid var(--gold-dim); border-radius: 14px; padding: 8px 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.np-where { display: flex; flex-direction: column; min-width: 120px; }
+.np-where #npWhere { font-size: 13px; font-weight: 600; color: var(--gold); }
+.np-rec { font-size: 11px; color: var(--muted); }
+.np-ctl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.np-btn { background: var(--card2); color: var(--fg); border: 1px solid var(--border); border-radius: 9px;
+  min-width: 38px; min-height: 38px; font-size: 14px; cursor: pointer; }
+.np-play { color: var(--gold); border-color: var(--gold-dim); font-size: 15px; }
+.np select { font-size: 12px; padding: 4px 6px; border-radius: 8px; background: var(--card2); color: var(--fg); border: 1px solid var(--border); }
+.np-menu { position: absolute; inset-inline-end: 10px; bottom: 58px; background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 6px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 10px 28px rgba(0,0,0,.4); }
+.np-menu[hidden] { display: none; }
+.np-menu button { background: transparent; border: 0; color: var(--fg); text-align: start; padding: 9px 12px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+.np-menu button:hover { background: var(--card2); }
+
 .ayah.playing { border-color: var(--gold); background: var(--gold-soft); }
 .tafsir-block { border:1px solid var(--border); border-radius:12px; margin-top:10px; background:var(--card2); }
 .tafsir-block summary { cursor:pointer; padding:9px 12px; color:var(--gold); font-weight:600; font-size:13px; }
@@ -374,6 +393,31 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   <footer>Ilm Daily · built on the Ilm API · ilm-api.vercel.app</footer>
 </div>
 
+<div id="npBar" class="np" hidden>
+  <div class="np-row">
+    <div class="np-where"><span id="npWhere">Nothing playing</span><span class="np-rec" id="npRec"></span></div>
+    <div class="np-ctl">
+      <button class="np-btn" id="npPrev" aria-label="Previous ayah" title="Previous ayah">&#9198;</button>
+      <button class="np-btn np-play" id="npPlay" aria-label="Play or pause" title="Play or pause">&#9654;</button>
+      <button class="np-btn" id="npNext" aria-label="Next ayah" title="Next ayah">&#9197;</button>
+      <select id="npRepeat" aria-label="Repeat each ayah" title="Repeat each ayah">
+        <option value="1">1&#215;</option><option value="3">3&#215;</option><option value="5">5&#215;</option><option value="0">&#8734;</option>
+      </select>
+      <select id="npSpeed" aria-label="Playback speed" title="Playback speed">
+        <option value="0.75">0.75&#215;</option><option value="1">1&#215;</option><option value="1.25">1.25&#215;</option><option value="1.5">1.5&#215;</option>
+      </select>
+      <button class="np-btn" id="npSleep" aria-label="Sleep timer" title="Sleep timer">&#9789;</button>
+      <button class="np-btn" id="npClose" aria-label="Stop and close" title="Stop">&#10005;</button>
+    </div>
+  </div>
+  <div id="npSleepMenu" class="np-menu" hidden>
+    <button data-min="15">15 minutes</button>
+    <button data-min="30">30 minutes</button>
+    <button data-min="60">60 minutes</button>
+    <button data-min="0">End of this surah</button>
+    <button data-min="-1">No timer</button>
+  </div>
+</div>
 <nav class="tabs" aria-label="Main navigation">
   <button class="tab active" data-tab="prayer" aria-label="Prayer">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
@@ -850,6 +894,11 @@ async function renderSurahList(view) {
       <div><b style="color:var(--gold)">📖 Continue reading</b><div style="font-size:13px;color:var(--muted);margin-top:2px">${esc(last.name)} · last opened ${Date.now() - last.ts < 3600000 ? "just now" : Math.round((Date.now() - last.ts) / 3600000) + "h ago"}</div></div>
       <button class="btn" id="resumeRead">Open ${last.surah}</button>
     </div>` : "";
+  const rp = resumePoint();
+  const listenHTML = rp ? `<div class="card" style="margin:10px 12px;padding:12px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+      <div><b style="color:var(--gold)">\u25B6 Continue listening</b><div style="font-size:13px;color:var(--muted);margin-top:2px">${esc(rp.name || "Surah " + rp.surah)} ${rp.surah}:${rp.ayah} \u00b7 ${esc(rp.reciterName || "reciter")}</div></div>
+      <button class="btn" id="resumeListen">Play from ${rp.surah}:${rp.ayah}</button>
+    </div>` : "";
   const marksHTML = marks.length ? `<div class="card" style="margin:10px 12px;padding:12px 14px">
       <b style="color:var(--gold)">⭐ Bookmarked ayahs (${marks.length})</b>
       ${marks.map(m => `<div class="bmark" data-s="${m.surah}" style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);cursor:pointer">
@@ -865,8 +914,16 @@ async function renderSurahList(view) {
       </div>
       <div id="dlAllStatus" style="font-size:12px;color:var(--muted);margin-top:8px">${fullQuranStatusLine()}</div>
     </div>
-    ${lastHTML}${marksHTML}
+    ${listenHTML}${lastHTML}${marksHTML}
     <div id="qlist"><div class="loading">Loading surahs…</div></div>`;
+  const rl = document.getElementById("resumeListen");
+  if (rl) rl.addEventListener("click", () => {
+    const p = resumePoint();
+    if (!p) return;
+    const meta = (surahsCache || []).find(x => x.number === p.surah);
+    renderSurah(view, p.surah);
+    setTimeout(() => playQuranFrom(p.surah, p.ayah, meta ? meta.ayah_count : 7, meta ? meta.name_transliteration : "Surah " + p.surah), 600);
+  });
   const rr = document.getElementById("resumeRead");
   if (rr) rr.addEventListener("click", () => renderSurah(view, last.surah));
   view.querySelectorAll(".bmark").forEach(el => el.addEventListener("click", () => renderSurah(view, +el.dataset.s)));
@@ -1691,7 +1748,7 @@ async function toggleWords(el, surah, ayah) {
 }
 /* Shown in the storage card so a support question can start from a version
    number instead of "the latest one". Bump with the service worker. */
-const APP_VERSION = "40";
+const APP_VERSION = "41";
 /* Tafsir for the surahs people actually open ships with the app, so the
    commentary reads with no network at all. Anything not bundled (or an ayah
    the commentators skip) still falls through to ilm-api as before. */
@@ -3234,20 +3291,22 @@ function setMediaSession(surahName) {
   if (!("mediaSession" in navigator)) return;
   try {
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: "Surah " + surahName,
+      title: "Surah " + surahName + (qPlayState ? " \u00b7 " + qPlayState.surah + ":" + qPlayState.ayah : ""),
       artist: curRecInfo().name,
       album: "Ilm Daily — Quran",
       artwork: [{ src: new URL("icon-512.png", location.href).href, sizes: "512x512", type: "image/png" }]
     });
     navigator.mediaSession.setActionHandler("play", () => qAudio && qAudio.play());
     navigator.mediaSession.setActionHandler("pause", () => qAudio && qAudio.pause());
-    navigator.mediaSession.setActionHandler("stop", () => stopQuranAudio());
+    navigator.mediaSession.setActionHandler("stop", () => { clearSleep(); stopQuranAudio(); npHide(); });
+    navigator.mediaSession.setActionHandler("previoustrack", () => npStep(-1));
+    navigator.mediaSession.setActionHandler("nexttrack", () => npStep(1));
   } catch (e) {}
 }
 function wireMediaSession() {
   if (!qAudio || !("mediaSession" in navigator)) return;
-  qAudio.addEventListener("play", () => { try { navigator.mediaSession.playbackState = "playing"; } catch (e) {} });
-  qAudio.addEventListener("pause", () => { try { navigator.mediaSession.playbackState = "paused"; } catch (e) {} });
+  qAudio.addEventListener("play", () => { try { navigator.mediaSession.playbackState = "playing"; } catch (e) {} npUpdate(); });
+  qAudio.addEventListener("pause", () => { try { navigator.mediaSession.playbackState = "paused"; } catch (e) {} npUpdate(); });
   qAudio.addEventListener("loadedmetadata", () => {
     try { navigator.mediaSession.setPositionState({ duration: qAudio.duration, playbackRate: qAudio.playbackRate, position: qAudio.currentTime }); } catch (e) {}
   });
@@ -3259,14 +3318,129 @@ function stopQuranAudio() {
   if (qAudio) { qAudio.pause(); delete qAudio; qAudio = null; }
   document.querySelectorAll(".ayah.playing").forEach(el => el.classList.remove("playing"));
   const b = document.getElementById("playSurah"); if (b) b.textContent = "▶ Play Quran";
+  npHide();
   const ms = document.getElementById("memStart"); if (ms) { ms.disabled = false; ms.textContent = "▶ Start"; }
   const st = document.getElementById("memStatus"); if (st) st.textContent = "";
   if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "none"; } catch (e) {} }
 }
 let qPlayState = null;
+// ---- The player bar: what is playing, and the controls for it ----
+// Repeat counts, speed and the sleep timer used to live inside the Memorize card, so
+// ordinary listening could not reach them. They are one row now, visible on every tab.
+const Q_SPEED_KEY = "ilm_q_speed", Q_REPEAT_KEY = "ilm_q_repeat", Q_RESUME_KEY = "ilm_q_resume";
+let sleepTimerId = null, sleepMode = null;
+
+function qSpeed() { const v = parseFloat(localStorage.getItem(Q_SPEED_KEY) || "1"); return v > 0 ? v : 1; }
+function qRepeatEach() { const raw = localStorage.getItem(Q_REPEAT_KEY); return raw === null ? 1 : Number(raw); }
+function npShow() { const el = document.getElementById("npBar"); if (el) el.hidden = false; }
+function npHide() {
+  const el = document.getElementById("npBar"); if (el) el.hidden = true;
+  const m = document.getElementById("npSleepMenu"); if (m) m.hidden = true;
+}
+function npUpdate() {
+  const where = document.getElementById("npWhere");
+  if (!where) return;
+  const run = qPlayState;
+  if (run) where.textContent = `${run.surah}:${run.ayah} \u00b7 ${run.name || "Surah " + run.surah}`;
+  else if (memState) where.textContent = `${memState.surah}:${memState.ayah} \u00b7 memorise`;
+  else where.textContent = "Nothing playing";
+  const rec = document.getElementById("npRec");
+  if (rec) { try { rec.textContent = curRecInfo().name; } catch (e) { rec.textContent = ""; } }
+  const play = document.getElementById("npPlay");
+  if (play) play.textContent = qAudio && !qAudio.paused ? "\u23F8" : "\u25B6";
+  const rp = document.getElementById("npRepeat"); if (rp) rp.value = String(qRepeatEach());
+  const sp = document.getElementById("npSpeed"); if (sp) sp.value = String(qSpeed());
+}
+function saveResume(surah, ayah, name) {
+  try {
+    localStorage.setItem(Q_RESUME_KEY, JSON.stringify({
+      surah, ayah, name: name || "", reciter: curReciter(),
+      reciterName: (curRecInfo() || {}).name || "", ts: Date.now()
+    }));
+  } catch (e) {}
+}
+function resumePoint() {
+  try {
+    const p = JSON.parse(localStorage.getItem(Q_RESUME_KEY) || "null");
+    return p && p.surah ? p : null;
+  } catch (e) { return null; }
+}
+function npToggle() {
+  if (!qAudio) return;
+  if (qAudio.paused) qAudio.play().catch(() => {}); else qAudio.pause();
+  npUpdate();
+}
+function npStep(delta) {
+  if (qPlayState) {
+    const run = qPlayState;
+    const next = Math.min(run.total, Math.max(1, run.ayah + delta));
+    playQuranFrom(run.surah, next, run.total, run.name, run.repeatMode);
+    return;
+  }
+  if (memState) {
+    memState.ayah = Math.min(memState.to, Math.max(memState.from, memState.ayah + delta));
+    memState.rep = 1;
+    memStep();
+  }
+}
+function clearSleep() {
+  if (sleepTimerId) { clearTimeout(sleepTimerId); sleepTimerId = null; }
+  sleepMode = null;
+  const b = document.getElementById("npSleep"); if (b) b.title = "Sleep timer";
+}
+function fadeAndStop() {
+  const a = qAudio;
+  if (!a) { stopQuranAudio(); npHide(); return; }
+  const from = a.volume === undefined ? 1 : a.volume;
+  let i = 0;
+  const step = setInterval(() => {
+    i += 1;
+    try { a.volume = Math.max(0, from * (1 - i / 8)); } catch (e) {}
+    if (i >= 8) {
+      clearInterval(step);
+      try { a.pause(); a.volume = from; } catch (e) {}
+      stopQuranAudio();
+      npHide();
+      clearSleep();
+    }
+  }, 400);
+}
+function setSleep(minutes) {
+  clearSleep();
+  if (minutes === -1) return;
+  if (minutes === 0) { sleepMode = "surah"; const b = document.getElementById("npSleep"); if (b) b.title = "Sleep: end of surah"; return; }
+  sleepMode = "timer";
+  const b = document.getElementById("npSleep"); if (b) b.title = `Sleep: ${minutes} min`;
+  sleepTimerId = setTimeout(() => fadeAndStop(), minutes * 60000);
+}
+function initPlayerBar() {
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
+  on("npPlay", npToggle);
+  on("npPrev", () => npStep(-1));
+  on("npNext", () => npStep(1));
+  on("npClose", () => { clearSleep(); stopQuranAudio(); npHide(); });
+  const sleep = document.getElementById("npSleep");
+  if (sleep) sleep.addEventListener("click", () => {
+    const m = document.getElementById("npSleepMenu"); if (m) m.hidden = !m.hidden;
+  });
+  document.querySelectorAll("#npSleepMenu button").forEach(b => b.addEventListener("click", () => {
+    setSleep(Number(b.dataset.min));
+    const m = document.getElementById("npSleepMenu"); if (m) m.hidden = true;
+  }));
+  const rp = document.getElementById("npRepeat");
+  if (rp) rp.addEventListener("change", () => {
+    localStorage.setItem(Q_REPEAT_KEY, rp.value);
+    if (qPlayState) qPlayState.rep = 1;
+  });
+  const sp = document.getElementById("npSpeed");
+  if (sp) sp.addEventListener("change", () => {
+    localStorage.setItem(Q_SPEED_KEY, sp.value);
+    if (qAudio) qAudio.playbackRate = qSpeed();
+  });
+}
 function playQuranFrom(surah, startAyah, totalAyahs, surahName, repeatMode = "surah") {
   stopQuranAudio();
-  const run = qPlayState = { surah, ayah: startAyah, total: totalAyahs, name: surahName, repeatMode };
+  const run = qPlayState = { surah, ayah: startAyah, total: totalAyahs, name: surahName, repeatMode, rep: 1 };
   const play = () => {
     if (qPlayState !== run) return;
     if (run.ayah > run.total) {
@@ -3283,6 +3457,9 @@ function playQuranFrom(surah, startAyah, totalAyahs, surahName, repeatMode = "su
     const full = !!curRecInfo().fullSurah;
     qAudio = new Audio(full ? surahAudioURL(run.surah) : ayahURL(run.surah, run.ayah));
     qAudio.dataset.a = full ? "full" : run.ayah;
+    qAudio.playbackRate = qSpeed();
+    saveResume(run.surah, run.ayah, run.name);
+    npShow(); npUpdate();
     document.querySelectorAll(".ayah.playing").forEach(el => el.classList.remove("playing"));
     if (!full) {
       const row = document.querySelector(`.ayah[data-a="${run.ayah}"]`);
@@ -3292,7 +3469,17 @@ function playQuranFrom(surah, startAyah, totalAyahs, surahName, repeatMode = "su
     if (button) button.textContent = full ? `⏹ Stop (${run.surah}/114)` : `⏹ Stop (${run.surah}:${run.ayah}/${run.total})`;
     setMediaSession(run.name);
     wireMediaSession();
-    qAudio.addEventListener("ended", () => { if (qPlayState === run) { run.ayah += full ? run.total : 1; play(); } });
+    qAudio.addEventListener("ended", () => {
+      if (qPlayState !== run) return;
+      // Repeat the same ayah first, then move on. 0 means keep repeating it.
+      const each = qRepeatEach();
+      if (!full && (each === 0 || run.rep < each)) { run.rep = (run.rep || 1) + 1; play(); return; }
+      run.rep = 1;
+      const wasLast = run.ayah >= run.total;
+      run.ayah += full ? run.total : 1;
+      if (wasLast && sleepMode === "surah") { fadeAndStop(); return; }
+      play();
+    });
     qAudio.addEventListener("error", () => { if (qPlayState === run) stopQuranAudio(); });
     qAudio.play().catch(() => { if (qPlayState === run) stopQuranAudio(); });
   };
@@ -3858,6 +4045,7 @@ async function renderMatn(view, slug) {
 // ?tab= lets an installed app's icon shortcuts (Quran, Hadith, Du'as) land on the right
 // screen instead of always opening the prayer card.
 (function () {
+  initPlayerBar();
   let want = null;
   try { want = new URLSearchParams(location.search).get("tab"); } catch (e) {}
   const allowed = ["prayer", "quran", "hadith", "word", "mutoon", "stories", "duas"];
