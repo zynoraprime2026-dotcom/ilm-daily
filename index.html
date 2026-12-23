@@ -4073,13 +4073,32 @@ async function renderMatn(view, slug) {
          <div style="font-size:11px;color:var(--muted);margin-top:5px">The printed edition, for offline study</div>
        </div>`
     : `<div style="font-size:11px;color:var(--muted);margin-top:10px;text-align:center">No printable edition for this matn yet.</div>`;
+  // Some matns are published as one long file, others chapter by chapter. A
+  // memoriser wants one section per sitting, so a segmented recording gets a part
+  // picker instead of a 22-minute scrub bar.
+  const parts = Math.max(1, Number(m.audio_parts || 1));
+  const partPicker = parts > 1
+    ? `<div style="display:flex;gap:8px;align-items:center;justify-content:center;margin-top:8px;flex-wrap:wrap">
+         <button class="btn ghost" id="mprev" style="font-size:13px;padding:3px 12px" aria-label="Previous part">\u2039</button>
+         <select id="mpart" style="font-size:12px;padding:5px 8px;border-radius:8px;background:var(--card);color:var(--fg);border:1px solid var(--line)">
+           ${Array.from({ length: parts }, (_, i) => `<option value="${i + 1}">Part ${i + 1} of ${parts}</option>`).join("")}
+         </select>
+         <button class="btn ghost" id="mnext" style="font-size:13px;padding:3px 12px" aria-label="Next part">\u203A</button>
+       </div>`
+    : "";
+  const audioCaption = m.audio_kind !== "matn"
+    ? "Per-line audio"
+    : (parts > 1
+      ? `${parts} parts${m.audio_speaker ? " \u2014 " + esc(m.audio_speaker) : ""} \u2014 loop one section while memorising`
+      : `Full recording${m.audio_speaker ? " \u2014 " + esc(m.audio_speaker) : ""}${m.audio_duration_seconds ? " \u00b7 " + Math.round(m.audio_duration_seconds / 60) + " min" : ""} \u2014 one continuous listen`);
   const audio = m.audio_available && m.audio_url
     ? `<audio id="maudio" controls preload="none" playsinline src="${esc(m.audio_url)}" style="width:100%;margin-top:10px"></audio>
+       ${partPicker}
        <div style="display:flex;gap:6px;margin-top:8px;justify-content:center;flex-wrap:wrap">
          ${[0.75, 1, 1.25, 1.5].map(r => `<button class="btn ghost mrate" data-r="${r}" style="font-size:12px;padding:4px 10px">${r}x</button>`).join("")}
          <button class="btn ghost" id="mloop" style="font-size:12px;padding:4px 10px">\u21BB Repeat</button>
        </div>
-       <div style="font-size:11px;color:var(--muted);margin-top:6px">${m.audio_kind === "matn" ? "Full recording \u2014 one continuous listen, loop it while memorising" : "Per-line audio"}</div>`
+       <div style="font-size:11px;color:var(--muted);margin-top:6px">${audioCaption}</div>`
     : `<div style="font-size:12px;color:var(--muted);margin-top:8px">Recording not in the app yet.</div>`;
   $("#mbody").innerHTML = `
     <div class="card" style="text-align:center;margin:10px 12px;padding:16px">
@@ -4107,13 +4126,41 @@ async function renderMatn(view, slug) {
       loop.classList.toggle("active", a.loop);
       loop.textContent = a.loop ? "\u21BB Repeating" : "\u21BB Repeat";
     });
-    // Remember where the listener stopped, per matn, so study resumes where it left.
-    const key = "ilm_matn_pos_" + slug;
-    const saved = Number(localStorage.getItem(key) || 0);
-    if (saved > 1) a.addEventListener("loadedmetadata", () => { if (saved < a.duration) a.currentTime = saved; }, { once: true });
+    // Remember where the listener stopped, per matn and per part, so study resumes
+    // where it left rather than at the top of a long recording.
+    let curPart = parts > 1
+      ? Math.min(Math.max(Number(localStorage.getItem("ilm_matn_part_" + slug)) || 1, 1), parts)
+      : 1;
+    const posKey = () => "ilm_matn_pos_" + slug + (parts > 1 ? "_p" + curPart : "");
+    const restorePos = () => {
+      const saved = Number(localStorage.getItem(posKey()) || 0);
+      if (saved > 1 && saved < a.duration) a.currentTime = saved;
+    };
+    a.addEventListener("loadedmetadata", restorePos);
     a.addEventListener("timeupdate", () => {
-      if (a.currentTime > 0) localStorage.setItem(key, String(Math.floor(a.currentTime)));
+      if (a.currentTime > 0) localStorage.setItem(posKey(), String(Math.floor(a.currentTime)));
     });
+    if (parts > 1) {
+      const sel = view.querySelector("#mpart");
+      const prev = view.querySelector("#mprev");
+      const next = view.querySelector("#mnext");
+      const goPart = (n, autoplay) => {
+        curPart = Math.min(Math.max(n, 1), parts);
+        localStorage.setItem("ilm_matn_part_" + slug, String(curPart));
+        if (sel) sel.value = String(curPart);
+        if (prev) prev.disabled = curPart === 1;
+        if (next) next.disabled = curPart === parts;
+        a.src = m.audio_url + "?part=" + curPart;
+        a.load();
+        if (autoplay) a.play().catch(() => {});
+      };
+      if (sel) sel.addEventListener("change", () => goPart(Number(sel.value), true));
+      if (prev) prev.addEventListener("click", () => goPart(curPart - 1, true));
+      if (next) next.addEventListener("click", () => goPart(curPart + 1, true));
+      a.addEventListener("ended", () => { if (curPart < parts) goPart(curPart + 1, true); });
+      if (curPart > 1) goPart(curPart, false);
+      else { if (prev) prev.disabled = true; if (next) next.disabled = parts === 1; }
+    }
   }
   const lineBox = view.querySelector("#mlines");
   if (!m.ingested) {
